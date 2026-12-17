@@ -1,12 +1,10 @@
 # WUTNet
 
-A lightweight Windows PowerShell tool for Wuhan University of Technology campus-network authentication: configure once, verify the network, log in when needed, then exit.
-
-**PowerShell-native · CLI-first · Read-only-first · Reversible operations · Minimal dependencies**
+Sign in to the Wuhan University of Technology campus network with PowerShell 7 on Windows. WUTNet checks the network, signs in when needed, then exits.
 
 [Windows v1.5.0](https://github.com/styayur/wutnet/releases/tag/v1.5.0) · [中文说明](docs/README.zh-CN.md) · [Windows guide](docs/WINDOWS.md) · [Field evidence](docs/FIELD_VALIDATION.md)
 
-For WHUT account holders who want finite CLI checks/login and optional recovery automation. The Windows client is one script with no third-party runtime modules; optional automation requires Windows Script Host/VBScript. Windows field observations are recorded; the separate Android v1.4.0 client remains experimental. This CLI uses text examples and a source-linked architecture diagram rather than a GUI screenshot.
+The Windows script requires a WHUT account. Only scheduled automation needs Windows Script Host and VBScript. The separate Android v1.4.0 client is experimental.
 
 ## Quick start
 

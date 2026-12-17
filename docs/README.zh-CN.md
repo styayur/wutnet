@@ -1,10 +1,10 @@
 # WUTNet 中文说明
 
-武汉理工大学校园网轻量自动认证工具：一次配置，验证当前网络，按需登录，执行完退出。
+在 Windows 上用 PowerShell 7 登录武汉理工大学校园网。WUTNet 先验证网络，按需登录，执行完退出。
 
 [English README](../README.md) · [Windows 命令与恢复](WINDOWS.md) · [现场记录](FIELD_VALIDATION.md)
 
-Windows v1.5.0 为单文件 PowerShell 客户端，无第三方运行时模块；可选计划任务依赖 Windows Script Host/VBScript。Android 保持独立的 v1.4.0 实验版，不能将 Windows 现场验证推广到 Android。此命令行工具用真实文本示例和[源码对应的架构图](architecture/README.md)说明行为，没有 GUI 截图。
+Windows 脚本需使用获授权的校园网账号。仅计划任务依赖 Windows Script Host 和 VBScript。独立的 Android v1.4.0 客户端仍为实验版。
 
 ## 快速开始
 
