@@ -212,14 +212,14 @@ Test-Case 'approved production verbs and command contracts retain all public com
     foreach ($function in $ast.FindAll({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst]},$true)) {
         Assert-True (($function.Name -split '-',2)[0] -in $verbs) $function.Name
     }
-    foreach ($commandName in @('run','setup','status','login','auto','diagnose','trust-current','networks','install','uninstall','help')) {
+    foreach ($commandName in @('run','setup','status','login','auto','diagnose','inspect','trust-current','networks','install','uninstall','help')) {
         Test-WhutCommandParameters $commandName @{}
     }
     foreach ($pair in @(@('setup','Username'),@('remove-network','NetworkId'),@('setup','Label'),@('trust-current','Label'),@('setup','AddNetwork'),@('run','Yes'),@('login','Yes'))) {
         $arguments=@{}; $arguments[$pair[1]]='synthetic'
         Test-WhutCommandParameters $pair[0] $arguments
     }
-    foreach ($commandName in @('run','setup','status','login','auto','diagnose','trust-current','networks','remove-network')) {
+    foreach ($commandName in @('run','setup','status','login','auto','diagnose','inspect','trust-current','networks','remove-network')) {
         $arguments=@{Json=$true}
         if ($commandName -eq 'remove-network') { $arguments.NetworkId='synthetic' }
         Test-WhutCommandParameters $commandName $arguments
@@ -227,7 +227,7 @@ Test-Case 'approved production verbs and command contracts retain all public com
 }
 
 Test-Case 'unsupported parameter combinations fail before command work with exit 50' {
-    foreach ($pair in @(@('status','Username'),@('run','Label'),@('login','AddNetwork'),@('auto','Yes'),@('help','Json'),@('install','Json'),@('uninstall','NetworkId'))) {
+    foreach ($pair in @(@('status','Username'),@('run','Label'),@('login','AddNetwork'),@('auto','Yes'),@('inspect','Yes'),@('inspect','Label'),@('help','Json'),@('install','Json'),@('uninstall','NetworkId'))) {
         $arguments=@{}; $arguments[$pair[1]]='synthetic'
         Assert-Code { Test-WhutCommandParameters $pair[0] $arguments } 50
     }

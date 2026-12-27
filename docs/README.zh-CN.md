@@ -4,13 +4,13 @@
 
 [English README](../README.md) · [Windows 命令与恢复](WINDOWS.md) · [现场记录](FIELD_VALIDATION.md)
 
-Windows 脚本需使用获授权的校园网账号。仅计划任务依赖 Windows Script Host 和 VBScript。独立的 Android v1.4.0 客户端仍为实验版。
+Windows v1.6.0 — Insight 可在配置前检查本地网络。登录需使用获授权的校园网账号。仅计划任务依赖 Windows Script Host 和 VBScript。独立的 Android v1.4.0 客户端仍为实验版。
 
 ## 快速开始
 
-需要 Windows 10/11、PowerShell 7.2+ Core (`pwsh.exe`) 与授权校园网账号。现场记录为 Windows 11 / PowerShell 7.6.6，不支持 Windows PowerShell 5.1。
+需要 Windows 10/11、PowerShell 7.2+ Core (`pwsh.exe`)。现场记录为 Windows 11 / PowerShell 7.6.6，不支持 Windows PowerShell 5.1。
 
-从 [v1.5.0 Release](https://github.com/styayur/wutnet/releases/tag/v1.5.0) 下载 `whut-net.ps1` 和 `SHA256SUMS.txt`，审查脚本、核对文件名对应的完整哈希后，先执行离线帮助：
+从 [v1.6.0 Release](https://github.com/styayur/wutnet/releases/tag/v1.6.0) 下载 `whut-net.ps1` 和 `SHA256SUMS.txt`，审查脚本、核对文件名对应的完整哈希后，先执行离线帮助：
 
 ```powershell
 Get-FileHash ./whut-net.ps1 -Algorithm SHA256
@@ -20,7 +20,18 @@ pwsh -NoProfile -File ./whut-net.ps1 help
 
 **当前观察到的 WHUT 门户使用 HTTP，密码在传输中不加密。DPAPI 只保护本地存储；网络/协议指纹不是密码学服务器认证。** 请先阅读[安全边界](../SECURITY.md)。
 
-连接校园网后：
+### 只读检查本机网络
+
+```powershell
+./whut-net.ps1 inspect
+./whut-net.ps1 inspect -Json
+```
+
+`inspect` 查看接口、地址状态、路由、DNS 设置与缓存线索、无线安全类型和近期 WLAN/EAP 事件。它不发起网络请求，不读写 WUTNet 配置、凭据或日志。权限不足时部分结果可能未知。分享前请检查网络名称、网关和 DNS 地址。详见[输出结构和示例](WINDOWS.md#local-inspection)。
+
+### 连接校园网并登录
+
+`diagnose` 会主动探测。互联网可达时会跳过校园账户检查。虚拟接口持有默认路由时仍可能分流，HTTP 禁用代理也不能保证绕过 TUN。
 
 ```powershell
 ./whut-net.ps1 diagnose
@@ -29,7 +40,7 @@ pwsh -NoProfile -File ./whut-net.ps1 help
 ./whut-net.ps1 status
 ```
 
-密码在安全提示中输入。诊断与状态不发送密码，但会联网、可能写日志和迁移旧配置，不是纯只读命令。`help` 不联网、不创建状态。没有通用 Dry Run 参数，不要默认更改系统执行策略。
+密码在安全提示中输入。`diagnose` 和 `status` 不发送密码，但会联网、可能写日志和迁移旧配置，不是纯只读命令。`help` 不联网、不创建状态。没有通用 Dry Run 参数，不要默认更改系统执行策略。
 
 ## 使用与退出
 
@@ -41,7 +52,7 @@ pwsh -NoProfile -File ./whut-net.ps1 help
 
 每次命令执行完退出，**没有 logout 子命令**。退出脚本、删除网络登记或卸载不会结束校园网服务端会话，请通过学校门户退出。
 
-可先在任务计划程序停用该任务，保留密码与配置。v1.5.0 的 `uninstall` 仅在成功删除任务或确认任务不存在后，才删除本地配置、DPAPI 密码、日志、自动状态和启动器；任务删除失败返回 1 并全部保留以便重试。**历史 v1.4.0 资产仍保留任务删除失败后可能清除状态并返回 0 的限制**，没有覆盖旧发行。仍应另行确认任务消失。没有自动备份或撤销，重新 `setup` 可重建配置，DPAPI 密文不能当作跨账号/机器的便携备份。详见[卸载与恢复限制](WINDOWS.md#stop-automation-remove-trust-or-uninstall)。
+可先在任务计划程序停用该任务，保留密码与配置。v1.6.0 的 `uninstall` 仅在成功删除任务或确认任务不存在后，才删除本地配置、DPAPI 密码、日志、自动状态和启动器；任务删除失败返回 1 并全部保留以便重试。**历史 v1.4.0 资产仍保留任务删除失败后可能清除状态并返回 0 的限制**，没有覆盖旧发行。仍应另行确认任务消失。没有自动备份或撤销，重新 `setup` 可重建配置，DPAPI 密文不能当作跨账号/机器的便携备份。详见[卸载与恢复限制](WINDOWS.md#stop-automation-remove-trust-or-uninstall)。
 
 ## 已验证范围
 
@@ -51,4 +62,4 @@ Windows 历史现场认证/重连记录、补充的 v1.4 隐藏窗口/解锁证�
 
 [Android](ANDROID.md) 提供 debug 签名测试 APK，JVM/Lint/构建通过不代表真机认证已完成。真实 WHUT 设备登录仍未验证；不同签名可能要求卸载旧包并丢失本地数据。
 
-[协议](protocol.md) · [架构](architecture/README.md) · [v1.5.0 发行说明](releases/v1.5.0.md) · [MIT](../LICENSE) · [贡献与测试](../CONTRIBUTING.md) · [安全报告](../SECURITY.md)
+[协议](protocol.md) · [架构](architecture/README.md) · [v1.6.0 发行说明](releases/v1.6.0.md) · [MIT](../LICENSE) · [贡献与测试](../CONTRIBUTING.md) · [安全报告](../SECURITY.md)

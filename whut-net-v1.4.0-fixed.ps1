@@ -2,7 +2,7 @@
 #requires -PSEdition Core
 <#
 .SYNOPSIS
-    WHUT-Net v1.5.0 - Lightweight Wuhan University of Technology campus network authenticator.
+    WHUT-Net v1.6.0 Insight - Lightweight Wuhan University of Technology campus network authenticator.
 
 .DESCRIPTION
     Windows-only, zero third-party dependency PowerShell client for the WHUT captive portal.
@@ -15,14 +15,14 @@
       - DPAPI-protected password storage (CurrentUser)
       - Multi-network trustedNetworks[] store for cross-campus roaming
       - Smart Trust & Connect flow for newly verified WHUT networks
-      - Login / status / auto / diagnose + JSON machine output
+      - Login / status / auto / diagnose / inspect + JSON machine output
       - Task Scheduler auto-login with single-instance cooldown/backoff
 
     The current WHUT portal uses HTTP. DPAPI protects the password at rest, but cannot
     add transport encryption to a server that only exposes HTTP.
 
 .NOTES
-    Version: 1.5.0
+    Version: 1.6.0
     Target: PowerShell 7.2+ on Windows 10/11
 #>
 
@@ -30,7 +30,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet(
-        'run', 'help', 'setup', 'status', 'login', 'auto', 'diagnose',
+        'run', 'help', 'setup', 'status', 'login', 'auto', 'diagnose', 'inspect',
         'trust-current', 'networks', 'remove-network', 'install', 'uninstall'
     )]
     [string]$Command = 'run',
@@ -46,7 +46,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Script:Version = '1.5.0'
+$Script:Version = '1.6.0'
 $Script:AllowedPortalHosts = @('172.30.21.100')
 $Script:ExpectedPortalPath = '/tpl/whut/login.html'
 # Known WHUT wire protocol. All response shapes are checked before using their values.
@@ -75,7 +75,7 @@ $Script:AutoCooldownSeconds = 30
 $Script:AutoBackoffSeconds = @(30, 120, 300)
 
 if (-not $IsWindows) {
-    Write-Error 'WHUT-Net v1.5.0 is Windows-only because credential protection uses Windows DPAPI.'
+    Write-Error 'WHUT-Net v1.6.0 is Windows-only because credential protection uses Windows DPAPI.'
     exit 50
 }
 
@@ -628,16 +628,14 @@ function Write-ResultJson {
 }
 
 function Test-TunLikeAdapterPresent {
+    param($Inspection)
+    if ($null -ne $Inspection) { return [bool]$Inspection.tunHint }
     try {
         foreach ($cfg in @(Get-NetIPConfiguration -ErrorAction Stop)) {
             foreach ($addr in @($cfg.IPv4Address)) {
                 if ($null -eq $addr) { continue }
                 $ip = [string]$addr.IPAddress
-                try {
-                    $b = ([System.Net.IPAddress]::Parse($ip)).GetAddressBytes()
-                    if ($b[0] -eq 198 -and $b[1] -in 18,19) { return $true }
-                }
-                catch { Write-Verbose 'Optional inspection or cleanup was unavailable.' }
+                if (Test-BenchmarkAddress $ip) { return $true }
             }
         }
     }
@@ -1897,7 +1895,426 @@ function Invoke-AutoCommand {
     }
 }
 
+function Test-BenchmarkAddress {
+    param([string]$Address)
+    $ip = $null
+    if (-not [ipaddress]::TryParse($Address, [ref]$ip)) { return $false }
+    $bytes = $ip.GetAddressBytes()
+    return ($bytes.Length -eq 4 -and $bytes[0] -eq 198 -and $bytes[1] -in 18,19)
+}
+
+function Get-RouteChoice {
+    param([array]$Candidates)
+    $choice = [ordered]@{ owner = 'Unknown'; interfaceIndex = $null; metric = $null; prefixLength = $null }
+    if (!$Candidates.Count) { return [pscustomobject]$choice }
+    $sorted = @($Candidates | Sort-Object @{Expression='prefixLength'; Descending=$true}, metric)
+    $choice.prefixLength = $sorted[0].prefixLength
+    $pool = @($sorted | Where-Object prefixLength -EQ $choice.prefixLength)
+    if (@($pool | Where-Object { $null -eq $_.metric }).Count) { return [pscustomobject]$choice }
+    $choice.metric = $pool[0].metric
+    $best = @($pool | Where-Object metric -EQ $choice.metric)
+    if (@($best.interfaceIndex | Sort-Object -Unique).Count -gt 1) { $choice.owner = 'Ambiguous' }
+    else {
+        $choice.interfaceIndex = $best[0].interfaceIndex
+        $choice.owner = $best[0].owner
+    }
+    return [pscustomobject]$choice
+}
+
+function Get-RouteSummary {
+    param([string]$Family, [array]$Routes, [array]$IpInterfaces, [array]$Adapters)
+    $metrics = @{}
+    foreach ($item in $IpInterfaces) {
+        if ($item.AddressFamily -eq $Family) { $metrics[[int]$item.InterfaceIndex] = $item.InterfaceMetric }
+    }
+    $owners = @{}
+    foreach ($item in $Adapters) { $owners[$item.interfaceIndex] = $item.kind }
+    $defaults = [Collections.Generic.List[object]]::new()
+    $specific = [Collections.Generic.List[object]]::new()
+    $portalRoutes = [Collections.Generic.List[object]]::new()
+    foreach ($route in $Routes) {
+        if ($route.AddressFamily -ne $Family -or $route.State -in 'Dead','Unreachable') { continue }
+        $prefix, $length = $route.DestinationPrefix -split '/'
+        $length = [int]$length
+        $index = [int]$route.InterfaceIndex
+        $viaGateway = $route.NextHop -notin '0.0.0.0','::'
+        # Ignore ordinary on-link, multicast and host entries as split evidence.
+        $matchesPortal = $Family -eq 'IPv4' -and
+            (Get-IPv4Prefix $Script:AllowedPortalHosts[0] $length) -eq $route.DestinationPrefix
+        $splitHint = $length -gt 0 -and ($viaGateway -or $length -eq 1 -or
+            ($owners[$index] -eq 'Virtual' -and $route.Protocol -ne 'Local' -and $prefix -notmatch '^(ff|fe80:|224\.)'))
+        if ($length -and !$matchesPortal -and !$splitHint) { continue }
+        $metric = $metrics[$index]
+        if ($null -eq $metric) { $metric = Get-ObjectProperty $route InterfaceMetric }
+        $row = [pscustomobject]@{
+            interfaceIndex = $index
+            owner = $owners[$index] ?? 'Unknown'
+            prefixLength = $length
+            routeMetric = $route.RouteMetric
+            interfaceMetric = $metric
+            metric = if ($null -ne $metric -and $null -ne $route.RouteMetric) { [long]$metric + [long]$route.RouteMetric }
+            gateway = $route.NextHop
+        }
+        if (!$length) { $defaults.Add($row) }
+        if ($matchesPortal) { $portalRoutes.Add($row) }
+        if ($splitHint) { $specific.Add($row) }
+    }
+    $choice = Get-RouteChoice $defaults.ToArray()
+    [pscustomobject]@{
+        family = $Family
+        defaults = $defaults.ToArray()
+        preferredDefault = $choice
+        portalRoute = if ($Family -eq 'IPv4') { Get-RouteChoice $portalRoutes.ToArray() }
+        moreSpecificCount = $specific.Count
+        moreSpecificInterfaces = @($specific | ForEach-Object interfaceIndex | Sort-Object -Unique)
+        possibleSplit = $null -ne $choice.interfaceIndex -and
+            @($specific | Where-Object interfaceIndex -NE $choice.interfaceIndex).Count -gt 0
+    }
+}
+
+function Get-WlanConnection {
+    param([guid]$InterfaceGuid)
+    # NetAdapter has no negotiated authentication field. Query just current_connection
+    # (wlanapi.h), in memory. No scan, profile/key export or permission request.
+    if (-not ('WutNet.Wlan' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+namespace WutNet {
+    public static class Wlan {
+        [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(int version, IntPtr reserved, out int negotiated, out IntPtr handle);
+        [DllImport("wlanapi.dll")] static extern int WlanQueryInterface(IntPtr handle, ref Guid id, int opcode, IntPtr reserved, out int size, out IntPtr data, IntPtr type);
+        [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr data);
+        [DllImport("wlanapi.dll")] static extern int WlanCloseHandle(IntPtr handle, IntPtr reserved);
+        // WLAN_CONNECTION_ATTRIBUTES, including the fixed size WLAN_ASSOCIATION_ATTRIBUTES.
+        [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+        struct Connection {
+            public int state, mode;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string profile;
+            public int length;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst=32)] public byte[] ssid;
+            public int bssType;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst=6)] public byte[] bssid;
+            public int phy, phyIndex, quality, rx, tx;
+            public Security security;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Security { public int enabled, oneX, auth, cipher; }
+        public static Security Read(Guid id) {
+            IntPtr handle, data = IntPtr.Zero;
+            int code = WlanOpenHandle(2, IntPtr.Zero, out _, out handle);
+            if (code != 0) throw new Win32Exception(code);
+            try {
+                code = WlanQueryInterface(handle, ref id, 7, IntPtr.Zero, out int size, out data, IntPtr.Zero);
+                if (code != 0) throw new Win32Exception(code);
+                if (data == IntPtr.Zero || size < Marshal.SizeOf<Connection>()) throw new InvalidOperationException();
+                return Marshal.PtrToStructure<Connection>(data).security;
+            } finally {
+                if (data != IntPtr.Zero) WlanFreeMemory(data);
+                WlanCloseHandle(handle, IntPtr.Zero);
+            }
+        }
+    }
+}
+'@
+    }
+    return [WutNet.Wlan]::Read($InterfaceGuid)
+}
+
+function Get-WlanSecurity {
+    param($Adapter)
+    $result = [ordered]@{ access='Unknown'; security='Unknown'; oneX=$null; cipher='Unknown' }
+    try {
+        $current = Get-WlanConnection $Adapter.InterfaceGuid
+        $result.access = 'Available'
+        $result.oneX = [bool]$current.oneX
+        if (!$current.enabled -and $current.auth -eq 1) { $result.security = 'Open' }
+        elseif ($current.auth -eq 6) { $result.security = 'WPA2-Enterprise' }
+        elseif ($current.auth -in 8,11) { $result.security = 'WPA3-Enterprise' }
+        else { $result.security = 'Other' }
+        if ($current.cipher -eq 4) { $result.cipher = 'AES-CCMP' }
+        elseif (!$current.enabled) { $result.cipher = 'None' }
+    }
+    catch {
+        $errorDetail = $_.Exception.GetBaseException()
+        if ($errorDetail -is [ComponentModel.Win32Exception] -and $errorDetail.NativeErrorCode -eq 5) {
+            $result.access = 'LOCATION_PERMISSION_DENIED'
+        }
+    }
+    return [pscustomobject]$result
+}
+
+function Read-WlanEvents {
+    param([datetime]$Since)
+    $sources = [ordered]@{
+        'WLAN-AutoConfig' = @(8000,8001,8002,8003,11006,12011,12012,12013,12014)
+        'EapHost' = @(2086)
+        'EapMethods-RasTls' = @(100,101,102,103,104,107)
+        'EapMethods-RasChap' = @(100,101,102,103,104,105,106)
+    }
+    foreach ($source in $sources.Keys) {
+        $filter = @{ LogName="Microsoft-Windows-$source/Operational"; StartTime=$Since; Id=$sources[$source] }
+        $status = 'Available'
+        $records = [Collections.Generic.List[object]]::new()
+        try {
+            foreach ($record in (Get-WinEvent -FilterHashtable $filter -MaxEvents 16 -ErrorAction Stop)) {
+                try {
+                    $records.Add([pscustomobject]@{
+                        id=$record.Id; time=$record.TimeCreated; xml=$record.ToXml()
+                    })
+                }
+                finally { $record.Dispose() }
+            }
+        }
+        catch {
+            $status = if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'Empty' } else { 'Unavailable' }
+        }
+        [pscustomobject]@{ source=$source; status=$status; records=$records.ToArray() }
+    }
+}
+
+function ConvertFrom-WlanEvent {
+    param($Record, [string]$Source, [hashtable]$Indexes)
+    $document = [xml]$Record.xml
+    $fields = @{}
+    foreach ($node in $document.SelectNodes("//*[local-name()='EventData']/*[local-name()='Data']")) {
+        $fields[$node.GetAttribute('Name')] = $node.InnerText
+    }
+    $key = [string]($fields['InterfaceGuid'] ?? $fields['DeviceGuid'])
+    $index = $Indexes[$key.Trim('{}')]
+    $id = $Record.id
+    $outcome = 'UNKNOWN'
+    $method = $null
+    $type = $fields['EapType'] ?? $fields['EAP Method Friendly Name']
+    $rssi = $null
+    $code = $null
+    if ($Source -eq 'WLAN-AutoConfig') {
+        $outcome = switch ($id) {
+            8000 { 'CONNECTING' }
+            8001 { 'CONNECTED' }
+            8002 { 'CONNECTION_FAILED' }
+            8003 { 'DISCONNECTED' }
+            12011 { 'AUTH_STARTED' }
+            12012 { 'AUTH_SUCCEEDED' }
+            12014 { 'AUTH_RESTARTED' }
+            { $_ -in 11006,12013 } { 'AUTH_FAILED' }
+            default { 'UNKNOWN' }
+        }
+        if ($fields['ReasonCode'] -match '^(0x0*3800b|229387)$' -and $id -in 8002,8003) {
+            $outcome = 'DRIVER_DISCONNECTED'
+        }
+        if ($id -eq 8002 -and $fields['RSSI'] -match '^-\d{1,3}$' -and [int]$fields['RSSI'] -ge -127) {
+            $rssi = [int]$fields['RSSI']
+            if ($rssi -le -80 -and $outcome -eq 'CONNECTION_FAILED') { $outcome = 'WEAK_SIGNAL' }
+        }
+    }
+    else {
+        if ($Source -eq 'EapMethods-RasTls') { $type = $fields['uint1'] }
+        if ($id -eq 100) { $outcome = 'AUTH_SUCCEEDED' }
+        elseif ($id -eq 107 -and $Source -eq 'EapMethods-RasTls') { $outcome = 'CERTIFICATE_REPORTED' }
+        elseif ($id -in 101,102,103,104,105,106,2086) { $outcome = 'AUTH_FAILED' }
+    }
+    if ($type -in '25','0x19','PEAP') { $method = 'PEAP' }
+    if ($type -in '26','0x1a','MSCHAPv2','EAP-MSCHAPv2') { $method = 'MSCHAPv2' }
+    if ($outcome -eq 'AUTH_FAILED') {
+        foreach ($value in @($fields['ErrorCode'],$fields['EAPErrorCode'],$fields['uint2'],$fields['int1'])) {
+            if ($value -match '^(0x0*5b4|1460)$') { $code = '0x5B4'; $outcome = 'AUTH_TIMEOUT'; break }
+            if ($value -match '^(0x0*54f|1359)$') { $code = '0x54F' }
+        }
+    }
+    # Emit only allowlisted facts. Never serialize XML, identities, certificate data or identifiers.
+    [pscustomobject]@{
+        timeUtc=$Record.time.ToUniversalTime().ToString('o'); interfaceIndex=$index; source=$Source
+        eventId=$id; outcome=$outcome; method=$method; code=$code; rssiDbm=$rssi
+        previousOutcome=$null
+    }
+}
+
+function Get-WlanHistory {
+    param([hashtable]$Indexes)
+    $now = [datetime]::Now
+    $since = $now.AddMinutes(-30)
+    $history = [pscustomobject]@{ windowMinutes=30; status='Unavailable'; sources=@(); events=@() }
+    # Bound the whole query even when a local event provider stops responding.
+    $reader = $null
+    $pending = $null
+    try {
+        $reader = [powershell]::Create()
+        [void]$reader.AddScript(${function:Read-WlanEvents}.ToString()).AddArgument($since)
+        $pending = $reader.BeginInvoke()
+        if (!$pending.AsyncWaitHandle.WaitOne(1500)) {
+            $history.status = 'Timeout'
+            [void]$reader.BeginStop($null,$null)
+            return $history
+        }
+        $logs = $reader.EndInvoke($pending)
+        $events = foreach ($log in $logs) {
+            $history.sources += [pscustomobject]@{ source=$log.source; status=$log.status }
+            foreach ($record in $log.records) {
+                if ($record.time -lt $since -or $record.time -gt $now) { continue }
+                try { ConvertFrom-WlanEvent $record $log.source $Indexes }
+                catch { $history.sources[-1].status = 'Partial' }
+            }
+        }
+        # Keep nearby events on the same interface together. Unscoped EAP
+        # records cannot safely be assigned to a WLAN by timing alone.
+        $recent = @{}
+        foreach ($row in ($events | Sort-Object timeUtc)) {
+            if ($null -eq $row.interfaceIndex) { continue }
+            $prior = $recent[$row.interfaceIndex]
+            if ($prior -and ([datetime]$row.timeUtc - [datetime]$prior.timeUtc).TotalSeconds -le 120) {
+                $row.previousOutcome = $prior.outcome
+            }
+            $recent[$row.interfaceIndex] = $row
+        }
+        $history.events = @($events | Sort-Object timeUtc -Descending)
+        $history.status = if (@($history.sources | Where-Object status -In 'Unavailable','Partial').Count) { 'Partial' } else { 'Available' }
+    }
+    catch { $history.status = 'Unavailable' }
+    finally {
+        if ($reader -and ($null -eq $pending -or $pending.IsCompleted)) { $reader.Dispose() }
+    }
+    return $history
+}
+
+function Get-InspectionData {
+    # Single snapshot, independent of trust selection, config and HTTP.
+    $WarningPreference = 'SilentlyContinue'
+    $missing = [Collections.Generic.List[string]]::new()
+    $data = @{}
+    $queries = [ordered]@{
+        adapters = { Get-NetAdapter -ErrorAction Stop }
+        profiles = { Get-NetConnectionProfile -ErrorAction Stop }
+        addresses = { Get-NetIPAddress -ErrorAction Stop }
+        metrics = { Get-NetIPInterface -ErrorAction Stop }
+        routes = { Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop }
+        dns = { Get-DnsClientServerAddress -ErrorAction Stop }
+        cache = {
+            foreach ($entry in (Get-DnsClientCache -ErrorAction Stop)) {
+                $ip = $null
+                if ([ipaddress]::TryParse([string]$entry.Data, [ref]$ip)) { Test-BenchmarkAddress $ip }
+            }
+        }
+    }
+    foreach ($name in $queries.Keys) {
+        try { $data[$name] = @(& $queries[$name]) }
+        catch { $missing.Add($name); $data[$name] = @() }
+    }
+    $indexes = @{}
+    $interfaces = @(foreach ($adapter in $data.adapters) {
+        $index = [int]$adapter.ifIndex
+        $wifi = $adapter.InterfaceType -eq 71
+        $identifier = [string](Get-ObjectProperty $adapter InterfaceGuid)
+        if ($wifi -and $identifier) { $indexes[$identifier.Trim('{}')] = $index }
+        if ($adapter.Status -ne 'Up') { continue }
+        $profiles = @($data.profiles | Where-Object InterfaceIndex -EQ $index)
+        $profileLabel = if ($profiles.Count -eq 1) { [string]$profiles[0].Name -replace '\p{C}','' }
+        $network = if (!$profileLabel) { 'Unknown' }
+            elseif ($profileLabel -match '^WHUT-(WLAN|1X)( \d+)?$') { 'WHUT-' + $Matches[1].ToUpperInvariant() }
+            else { 'Other' }
+        $addresses = @(foreach ($item in $data.addresses) {
+            if ($item.InterfaceIndex -ne $index) { continue }
+            [pscustomobject]@{
+                family=[string]$item.AddressFamily; state=[string]$item.AddressState
+                prefixLength=$item.PrefixLength; benchmark=Test-BenchmarkAddress $item.IPAddress
+                prefix=if ($item.AddressFamily -eq 'IPv4' -and $item.PrefixLength -lt 32) {
+                    Get-IPv4Prefix $item.IPAddress $item.PrefixLength
+                }
+            }
+        })
+        $servers = @($data.dns | Where-Object InterfaceIndex -EQ $index | ForEach-Object ServerAddresses | Where-Object { $_ })
+        $kind = if ($adapter.Virtual -or $adapter.HardwareInterface -eq $false) { 'Virtual' }
+            elseif ($adapter.HardwareInterface) { 'Physical' } else { 'Unknown' }
+        $alias = [string]$adapter.Name -replace '\p{C}',''
+        [pscustomobject]@{
+            interfaceIndex=$index; name=$alias; kind=$kind; profileName=$profileLabel; network=$network
+            linkSpeed=[string]$adapter.LinkSpeed; addresses=$addresses
+            gateways=@($data.routes | Where-Object { $_.InterfaceIndex -eq $index -and $_.DestinationPrefix -in '0.0.0.0/0','::/0' } |
+                ForEach-Object NextHop | Sort-Object -Unique)
+            dnsServers=$servers
+            benchmarkDnsServer=@($servers | Where-Object { Test-BenchmarkAddress $_ }).Count -gt 0
+            tunnelHint=$kind -eq 'Virtual' -and "$alias $($adapter.InterfaceDescription)" -match '(?i)\b(tun|tap|vpn)\b|wintun|wireguard|tunnel|openvpn|tailscale|zerotier'
+            wlan=if ($wifi) { Get-WlanSecurity $adapter }
+        }
+    })
+    $routing = @(foreach ($family in 'IPv4','IPv6') {
+        Get-RouteSummary $family $data.routes $data.metrics $interfaces
+    })
+    $benchmark = @($interfaces | ForEach-Object addresses | Where-Object benchmark).Count -gt 0
+    [pscustomobject]@{
+        schemaVersion=1
+        interfaces=$interfaces
+        virtualPresent=if ($missing.Contains('adapters')) { $null } else { @($interfaces | Where-Object kind -EQ Virtual).Count -gt 0 }
+        tunHint=$benchmark -or @($interfaces | Where-Object tunnelHint).Count -gt 0
+        routes=$routing
+        dnsCache=[pscustomobject]@{
+            addressCount=if (!$missing.Contains('cache')) { $data.cache.Count }
+            suspectedFakeIp=if (!$missing.Contains('cache')) { $data.cache -contains $true }
+        }
+        wlanHistory=Get-WlanHistory $indexes
+        unavailable=$missing.ToArray()
+    }
+}
+
+function Get-LocalInspection {
+    try { Get-InspectionData }
+    catch {
+        # Unexpected local provider shapes must never block the existing diagnostic probes.
+        [pscustomobject]@{
+            schemaVersion=1; interfaces=@(); virtualPresent=$null; tunHint=$false
+            routes=@(foreach ($family in 'IPv4','IPv6') { Get-RouteSummary $family @() @() @() })
+            dnsCache=[pscustomobject]@{addressCount=$null; suspectedFakeIp=$null}
+            wlanHistory=[pscustomobject]@{windowMinutes=30; status='Unavailable'; sources=@(); events=@()}
+            unavailable=@('snapshot')
+        }
+    }
+}
+
+function Show-LocalInspection {
+    param($Snapshot)
+    Write-Host 'Local snapshot (network labels and IP addresses alone cannot establish trust)'
+    if (!$Snapshot.interfaces.Count) { Write-Host 'No active adapter observed.' }
+    foreach ($item in $Snapshot.interfaces) {
+        Write-Host "  #$($item.interfaceIndex) $($item.kind) $($item.name)  $($item.linkSpeed)  profile=$($item.profileName) [$($item.network)]"
+        foreach ($address in $item.addresses) {
+            Write-Host "    $($address.family) $($address.state) $($address.prefix) benchmark=$($address.benchmark)"
+        }
+        Write-Host "    Gateways [$($item.gateways -join ', ')]  DNS servers [$($item.dnsServers -join ', ')] benchmark=$($item.benchmarkDnsServer)"
+        if ($item.wlan) {
+            Write-Host "    WLAN $($item.wlan.access)  $($item.wlan.security)  $($item.wlan.cipher)  802.1X=$($item.wlan.oneX)"
+        }
+    }
+    Write-Host "Virtual adapter present=$($Snapshot.virtualPresent)  TUN hint=$($Snapshot.tunHint)  DNS cache addresses=$($Snapshot.dnsCache.addressCount) Fake-IP hint=$($Snapshot.dnsCache.suspectedFakeIp)"
+    foreach ($route in $Snapshot.routes) {
+        $best = $route.preferredDefault
+        Write-Host "$($route.family) default $($best.owner) #$($best.interfaceIndex) metric=$($best.metric)  more specific=$($route.moreSpecificCount)  possible split=$($route.possibleSplit)"
+        foreach ($entry in $route.defaults) {
+            Write-Host "  #$($entry.interfaceIndex) via $($entry.gateway)  route $($entry.routeMetric) + interface $($entry.interfaceMetric) = $($entry.metric)"
+        }
+        if ($route.portalRoute) {
+            $path = $route.portalRoute
+            Write-Host "  Portal route estimate $($path.owner) #$($path.interfaceIndex) /$($path.prefixLength)"
+        }
+    }
+    Write-Host 'Virtual adapters and default routes cannot prove the path of all traffic. Benchmark addresses are clues only.'
+    $history = $Snapshot.wlanHistory
+    Write-Host "WLAN/EAP history ($($history.windowMinutes) min, $($history.status), historical only)"
+    foreach ($eventRow in ($history.events | Select-Object -First 10)) {
+        Write-Host "  $($eventRow.timeUtc) #$($eventRow.interfaceIndex) $($eventRow.source) $($eventRow.eventId) $($eventRow.outcome) $($eventRow.method) $($eventRow.code) RSSI=$($eventRow.rssiDbm)"
+    }
+    if ($Snapshot.unavailable.Count) { Write-Host "Unavailable: $($Snapshot.unavailable -join ', ')" }
+}
+
+function Invoke-InspectCommand {
+    $snapshot = Get-LocalInspection
+    if ($Script:JsonMode) { Write-ResultJson $snapshot } else { Show-LocalInspection $snapshot }
+    return 0
+}
+
 function Invoke-DiagnoseCommand {
+    $snapshot = Get-LocalInspection
     if (-not $Script:JsonMode) {
         Write-Host "WHUT-Net v$Script:Version diagnostics"
         Write-Host ('-' * 52)
@@ -1906,7 +2323,8 @@ function Invoke-DiagnoseCommand {
         Write-Host "Credential: $(if (Test-Path -LiteralPath $Script:CredentialPath) { 'present (DPAPI)' } else { 'missing' })"
         Write-Host "HTTP_PROXY: $(if ([string]::IsNullOrWhiteSpace($env:HTTP_PROXY)) { 'not set' } else { 'set (ignored by WHUT-Net)' })"
         Write-Host "HTTPS_PROXY:$(if ([string]::IsNullOrWhiteSpace($env:HTTPS_PROXY)) { ' not set' } else { ' set (ignored by WHUT-Net)' })"
-        Write-Host "VPN/TUN:    $(if (Test-TunLikeAdapterPresent) { 'detected' } else { 'not detected' })"
+        Show-LocalInspection $snapshot
+        Write-Host 'Disabling HTTP proxy use does not bypass system VPN/TUN routing.'
     }
 
     $internet = Test-Internet
@@ -1914,28 +2332,27 @@ function Invoke-DiagnoseCommand {
         Write-Host "Internet:   $(if ($internet) { 'OK' } else { 'failed / captive' })"
     }
 
-    if ($internet) {
+    $resolved = if (!$internet) { Resolve-PortalSession }
+    if ($null -eq $resolved) {
         if ($Script:JsonMode) {
             Write-ResultJson ([pscustomobject]@{
                 state = 'Online'
+                accountChecked = $false
                 powershell = [string]$PSVersionTable.PSVersion
                 configPresent = Test-Path -LiteralPath $Script:ConfigPath
                 credentialPresent = Test-Path -LiteralPath $Script:CredentialPath
-                tunDetected = Test-TunLikeAdapterPresent
+                tunDetected = Test-TunLikeAdapterPresent $snapshot
+                inspection = $snapshot
                 internet = $true
             })
         }
         else {
-            Write-Host 'Portal:     not required while Internet is reachable'
+            Write-Host 'Portal:     skipped. Internet reachability does not prove WHUT account authentication.'
         }
         return 0
     }
 
-    $resolved = $null
     try {
-        $resolved = Resolve-PortalSession
-        if ($null -eq $resolved) { return 0 }
-
         $fingerprint = Get-CurrentNetworkFingerprint -UserIpHint $resolved.UserIpHint
         $config = $null
         $trustedMatch = $null
@@ -1970,7 +2387,9 @@ function Invoke-DiagnoseCommand {
                 apiBase = $resolved.ApiBasePath
                 csrf = 'OK'
                 accountCode = $statusCode
-                tunDetected = Test-TunLikeAdapterPresent
+                accountChecked = $true
+                tunDetected = Test-TunLikeAdapterPresent $snapshot
+                inspection = $snapshot
             })
         }
         else {
@@ -2407,8 +2826,12 @@ Commands:
   remove-network -NetworkId <id>
       Remove one trusted network fingerprint.
 
-  diagnose
-      Inspect portal, bootstrap, physical network, trust status, API and account state.
+  inspect [-Json]
+      Read local interfaces, routes, DNS cache hints and WLAN/EAP history only.
+      No probes, config, credentials or logging. Exit 0 may include unavailable data.
+
+  diagnose [-Json]
+      Show local inspection and actively probe Internet, portal and account as needed.
 
   install
       Generate a hidden launcher and update the per-user scheduled task.
@@ -2422,7 +2845,7 @@ Commands:
 
 Options:
   -Json
-      JSON for run/setup/status/login/auto/diagnose/networks/trust-current/remove-network.
+      JSON for run/setup/status/login/auto/diagnose/inspect/networks/trust-current/remove-network.
 
   -Yes
       Approve Trust & Connect in run/login; cannot be combined with -Json.
@@ -2472,7 +2895,7 @@ function Test-WhutCommandParameters {
         NetworkId = @('remove-network')
         Label = @('setup', 'trust-current')
         AddNetwork = @('setup')
-        Json = @('run', 'setup', 'status', 'login', 'auto', 'diagnose', 'trust-current', 'networks', 'remove-network')
+        Json = @('run', 'setup', 'status', 'login', 'auto', 'diagnose', 'inspect', 'trust-current', 'networks', 'remove-network')
         Yes = @('run', 'login')
     }
     foreach ($name in $allowed.Keys) {
@@ -2511,6 +2934,7 @@ try {
         'status'         { $exitCode = Invoke-StatusCommand }
         'login'          { $exitCode = Invoke-LoginCommand -PromptForTrust }
         'auto'           { $exitCode = Invoke-AutoCommand }
+        'inspect'        { $exitCode = Invoke-InspectCommand }
         'diagnose'       { $exitCode = Invoke-DiagnoseCommand }
         'trust-current'  { $exitCode = Invoke-TrustCurrentCommand -RequestedLabel $Label }
         'networks'       { $exitCode = Invoke-NetworksCommand }
@@ -2545,6 +2969,9 @@ catch {
             exitCode = $exitCode
             message = $safeMessage
         })
+    }
+    elseif ($Command -eq 'inspect') {
+        [Console]::Error.WriteLine('Inspection failed. Check command options and local data availability.')
     }
     else {
         # Only deliberate WHUT errors contain messages safe for persistent logging.

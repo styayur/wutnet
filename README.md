@@ -2,15 +2,15 @@
 
 Sign in to the Wuhan University of Technology campus network with PowerShell 7 on Windows. WUTNet checks the network, signs in when needed, then exits.
 
-[Windows v1.5.0](https://github.com/styayur/wutnet/releases/tag/v1.5.0) · [中文说明](docs/README.zh-CN.md) · [Windows guide](docs/WINDOWS.md) · [Field evidence](docs/FIELD_VALIDATION.md)
+[Windows v1.6.0 — Insight](https://github.com/styayur/wutnet/releases/tag/v1.6.0) · [中文说明](docs/README.zh-CN.md) · [Windows guide](docs/WINDOWS.md) · [Field evidence](docs/FIELD_VALIDATION.md)
 
-The Windows script requires a WHUT account. Only scheduled automation needs Windows Script Host and VBScript. The separate Android v1.4.0 client is experimental.
+Sign-in requires a WHUT account. Local inspection works before setup. Only scheduled automation needs Windows Script Host and VBScript. The separate Android v1.4.0 client is experimental.
 
 ## Quick start
 
 Use **Windows 10/11 and PowerShell 7.2+ Core** (`pwsh.exe`); field observations cover Windows 11 with PowerShell 7.6.6. Windows PowerShell 5.1 is unsupported.
 
-Download `whut-net.ps1` and `SHA256SUMS.txt` from [v1.5.0](https://github.com/styayur/wutnet/releases/tag/v1.5.0). Keep the script in a stable directory, review it, and compare its complete hash with the matching checksum entry before running:
+Download `whut-net.ps1` and `SHA256SUMS.txt` from [v1.6.0](https://github.com/styayur/wutnet/releases/tag/v1.6.0). Keep the script in a stable directory, review it, and compare its complete hash with the matching checksum entry before running:
 
 ```powershell
 Get-FileHash ./whut-net.ps1 -Algorithm SHA256
@@ -18,10 +18,10 @@ Get-Content ./SHA256SUMS.txt
 pwsh -NoProfile -File ./whut-net.ps1 help
 ```
 
-Offline help excerpt (2026-10-23):
+Offline help excerpt (2026-12-27):
 
 ```text
-WHUT-Net v1.5.0
+WHUT-Net v1.6.0
 
 Default:
   .\whut-net.ps1
@@ -31,7 +31,18 @@ Default:
 
 `help` creates no state or network request. **WHUT's observed portal uses HTTP. DPAPI protects the saved password at rest only; fingerprints do not cryptographically authenticate the server.** Read [security limits](SECURITY.md) before storing credentials.
 
-While connected to the WHUT network:
+### Check the local network
+
+```powershell
+./whut-net.ps1 inspect
+./whut-net.ps1 inspect -Json
+```
+
+`inspect` reads local adapters, IP state, routes, DNS settings and cache hints, WLAN security and recent WLAN/EAP events. It skips network requests, saved configuration, credentials and logging. Review profile names, gateway and DNS addresses before sharing. Missing permissions can limit the report. See the [schema and examples](docs/WINDOWS.md#local-inspection).
+
+### Sign in on the WHUT network
+
+`diagnose` adds active probes. An Internet success leaves the WHUT account unchecked. A virtual default route can coexist with more specific routes, and disabling HTTP proxy use does not bypass a TUN.
 
 ```powershell
 ./whut-net.ps1 diagnose
@@ -40,7 +51,7 @@ While connected to the WHUT network:
 ./whut-net.ps1 status
 ```
 
-Diagnostics/status do not send the password, but make network requests, can write logs and can migrate old configuration. They are not strictly read-only. `setup` prompts securely for the password and saves it for the current Windows user. There is no general Dry Run mode. [Download blocking and verification details](docs/WINDOWS.md#download-and-verify) explain reviewed-file unblocking without changing execution policy.
+`diagnose` and `status` do not send the password, but make network requests, can write logs and can migrate old configuration. They are not strictly read-only. `setup` prompts securely for the password and saves it for the current Windows user. There is no general Dry Run mode. [Download blocking and verification details](docs/WINDOWS.md#download-and-verify) explain reviewed-file unblocking without changing execution policy.
 
 ## Everyday use
 
@@ -62,7 +73,7 @@ Each `auto` invocation is finite, uses the interactive user's token and exits wh
 
 Every invocation exits. **No logout command is implemented**; use the campus portal to end the server-side session. You can disable the scheduled task without deleting credentials, or remove one registered network. See [Windows removal and recovery](docs/WINDOWS.md#stop-automation-remove-trust-or-uninstall).
 
-v1.5.0 `uninstall` removes local state, including the launcher, only after task deletion or confirmed absence. Task removal failure returns 1 and retains configuration, credentials, logs and launcher for retry. Verify task removal separately; there is no automatic undo or backup. Historical v1.4.0 assets retain their original limitation: uninstall can delete state and return 0 after task removal failure. Removing script/state does not log out of WHUT.
+v1.6.0 `uninstall` removes local state, including the launcher, only after task deletion or confirmed absence. Task removal failure returns 1 and retains configuration, credentials, logs and launcher for retry. Verify task removal separately; there is no automatic undo or backup. Historical v1.4.0 assets retain their original limitation: uninstall can delete state and return 0 after task removal failure. Removing script/state does not log out of WHUT.
 
 ## Testing and CI
 
@@ -81,7 +92,7 @@ VPN/TUN software can still block or reroute traffic; Windows requests are not so
 
 ## Documentation
 
-[Windows commands, checksums, exit codes and troubleshooting](docs/WINDOWS.md) · [Protocol](docs/protocol.md) · [Architecture evidence](docs/architecture/README.md) · [Field validation](docs/FIELD_VALIDATION.md) · [Android device checklist](docs/android-testing.md) · [Release notes](docs/releases/v1.5.0.md)
+[Windows commands, checksums, exit codes and troubleshooting](docs/WINDOWS.md) · [Protocol](docs/protocol.md) · [Architecture evidence](docs/architecture/README.md) · [Field validation](docs/FIELD_VALIDATION.md) · [Android device checklist](docs/android-testing.md) · [Release notes](docs/releases/v1.6.0.md)
 
 <a id="commands"></a>
 <a id="automatic-login"></a>

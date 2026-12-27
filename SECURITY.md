@@ -18,7 +18,7 @@ WHUT currently uses **HTTP**. DPAPI protects the password **at rest only**. IP/p
 
 ## Recovery limits
 
-`help` is offline. Diagnostics/status make requests, may write logs and may migrate old config; they do not submit a password. Network removal/uninstall has no automatic undo. The published v1.4.0 uninstaller can return 0 after task-removal failure. Current source instead returns 1 and retains state on such failure; read [removal and verification](docs/WINDOWS.md#stop-automation-remove-trust-or-uninstall) before use. Preserve private backups yourself where needed.
+`help` is offline. `inspect` only reads local network and recent WLAN/EAP data. It never opens the WUTNet configuration or credential, logs, probes, or exports WLAN profiles. Review interface and profile names, gateway and DNS addresses before sharing its report or the embedded `diagnose` snapshot. `diagnose` and `status` make requests, may write logs and may migrate old config; they do not submit a password. Network removal/uninstall has no automatic undo. The published v1.4.0 uninstaller can return 0 after task-removal failure. Current source instead returns 1 and retains state on such failure; read [removal and verification](docs/WINDOWS.md#stop-automation-remove-trust-or-uninstall) before use. Preserve private backups yourself where needed.
 
 Windows v1.5.0 includes that uninstall repair and retains the managed hidden launcher on task-removal failure. Optional automation requires WSH/VBScript; the installer probes it with a harmless child command, does not change execution/application-control policy, and refuses a visible-console fallback. Launcher content contains paths and fixed arguments only; it does not contain credentials or account data.
 
