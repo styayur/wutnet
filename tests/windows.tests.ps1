@@ -531,7 +531,7 @@ Test-Case 'scheduled task action contains scalar WSH executable and quoted manag
     Assert-True (($spec | ConvertTo-Json) -notmatch 'String\[\]')
 }
 Test-Case 'release version and bootstrap log redaction' {
-    Assert-Equal $Script:Version '1.5.0'
+    Assert-Equal $Script:Version '1.6.0'
     $logs = $script:messages -join "`n"
     foreach ($secret in @('10.82.155.225','10.91.175.52','synthetic-csrf','test-user','password=')) {
         Assert-True (-not $logs.Contains($secret)) 'Sensitive log value found'
@@ -724,6 +724,7 @@ foreach ($scenario in @('removed', 'absent', 'denied', 'connect-failed', 'ambigu
 }
 
 . (Join-Path $PSScriptRoot 'task-lifecycle.tests.ps1')
+. (Join-Path $PSScriptRoot 'inspection.tests.ps1')
 
 Write-Host "$script:passed passed; $script:failed failed"
 if ($script:failed) { exit 1 }

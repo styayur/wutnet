@@ -4,7 +4,7 @@
 
 ## Download and verify
 
-Download `whut-net.ps1` and `SHA256SUMS.txt` from [v1.5.0](https://github.com/styayur/wutnet/releases/tag/v1.5.0). Its `whut-net-v1.5.0.ps1` asset is identical. The tracked `whut-net-v1.4.0-fixed.ps1` remains a byte-identical compatibility filename in current source and is not the historical v1.4.0 download; old tags/assets are unchanged. Before running:
+Download `whut-net.ps1` and `SHA256SUMS.txt` from [v1.6.0](https://github.com/styayur/wutnet/releases/tag/v1.6.0). Its `whut-net-v1.6.0.ps1` asset is identical. The tracked `whut-net-v1.4.0-fixed.ps1` remains a byte-identical compatibility filename in current source and is not the historical v1.4.0 download; old tags/assets are unchanged. Before running:
 
 ```powershell
 Get-FileHash ./whut-net.ps1 -Algorithm SHA256
@@ -16,7 +16,42 @@ Compare the complete SHA-256 for the exact filename before execution. Stop on mi
 
 ## Inspection and side effects
 
-`help` is offline and does not create local state. `diagnose` and `status` do not send a password or log in, but they make network probes and can create/append bounded local logs. Commands reading old configuration, including diagnostics/network listing, can automatically migrate v2 or incomplete v3 metadata on disk. `-Json` changes output format, not these side effects. There is no general Dry Run/WhatIf switch.
+`help` is offline and does not create local state. `diagnose` and `status` do not send a password or log in, but they make network probes and can create/append bounded local logs. Commands reading old configuration, including `diagnose` and network listing, can automatically migrate v2 or incomplete v3 metadata on disk. `-Json` changes output format, not these side effects. There is no general Dry Run/WhatIf switch.
+
+## Local inspection
+
+```powershell
+./whut-net.ps1 inspect
+$view = ./whut-net.ps1 inspect -Json | ConvertFrom-Json
+$view.interfaces | Select-Object name, kind, profileName, network, linkSpeed
+$view.routes | Select-Object family, preferredDefault, portalRoute, possibleSplit
+$view.wlanHistory.events | Select-Object -First 5
+```
+
+No setup is required. `inspect` sends no probes or DNS queries and never logs in, reads credentials, opens or migrates WUTNet config, writes logs, or changes tasks, routes, VPNs, permissions or DNS. Exit 0 indicates the report was produced. Inspect the availability fields for gaps. Unsupported options return 50 without logging.
+
+### JSON schemaVersion 1
+
+The report is one JSON object. Collections remain arrays when empty. Its version is independent of config v3.
+
+| Field | Meaning |
+| --- | --- |
+| `interfaces[]` | Active adapters with index, name, kind, link speed, profile name, and label (`WHUT-WLAN`, `WHUT-1X`, `Other`, `Unknown`). Labels and IPs alone cannot grant trust. IPv4/IPv6 address entries show state and prefix length. IPv4 networks omit host bits and /32 addresses. Gateways and configured DNS servers are local settings. |
+| `virtualPresent`, `tunHint` | Active virtual adapter presence and a separate boolean hint from a tunnel-like adapter name or benchmark address. Neither identifies the path of every flow. |
+| `routes[]` | IPv4 and IPv6 defaults with route metric, interface metric and their sum (`metric`). `preferredDefault` estimates the lowest total for that family. Equal costs across adapters yield `Ambiguous`. Missing routes, metrics or unidentified owners can yield `Unknown`. |
+| `portalRoute` within IPv4 | Local table estimate for the allowlisted portal, by longest matching prefix then metric. More-specific routes on another interface can set `possibleSplit`. Local on-link entries are generally excluded from split hints. No packets are sent to verify these estimates. |
+| `dnsCache.suspectedFakeIp` | The cache summary counts IP entries in `addressCount`. A cached address in 198.18.0.0/15 is a clue only. A configured DNS server in that range has its own flag. Cache entries can be stale or unrelated. No names, fresh answers or upstream origin are inferred. A null flag indicates unavailable data. |
+| `interfaces[].wlan` | Current security and access for WLAN. Recognizes Open, WPA2/3-Enterprise, AES-CCMP and 802.1X. Unknown data is left unresolved. |
+| `wlanHistory` | Up to 16 events per Operational channel over 30 minutes, newest first, with a shared 1.5 s query wait. Sources cover WLAN-AutoConfig, EapHost, EapMethods-RasTls and EapMethods-RasChap. Per-source availability and UTC timestamps are included. Text shows up to ten entries. |
+| `unavailable[]` | Local providers that failed. `snapshot` indicates an unexpected provider format or collection failure. Empty arrays from those providers cannot establish absence. |
+
+Windows may show its own [location consent prompt](https://learn.microsoft.com/en-us/windows/win32/nativewifi/wi-fi-access-location-changes) for current WLAN details. `LOCATION_PERMISSION_DENIED` indicates access denied (error 5), which can reflect location permissions or policy. WUTNet never enables location. No WLAN key or profile XML is requested. PEAP and MSCHAPv2 are historical hints when an explicit method is present. This version does not inspect certificate validation settings, compare root and leaf fingerprints or assess server trust.
+
+Historical successes, restarts, failures and timeouts describe past attempts. `previousOutcome` links observations on the same interface within two minutes. Events lacking an interface remain unassigned. A driver disconnect code describes an event. Low RSSI at failure (≤ −80 dBm) is a signal clue. Neither proves a root cause. Generic errors cannot establish a wrong password or RADIUS outage. Review profile and adapter names, gateways and DNS before sharing either command's output.
+
+### Active diagnosis
+
+`diagnose -Json` retains its success fields and adds `inspection` (the same snapshot) and `accountChecked`. `Online` describes Internet reachability. When the portal is skipped, `accountChecked` is false. HTTP proxy settings are ignored by the client, but a TUN can still route traffic. The preflight and discovery budgets remain separate (up to 8 and 16 seconds of probes respectively). Only the diagnostic commands collect the snapshot.
 
 ## Commands
 
@@ -31,7 +66,8 @@ Compare the complete SHA-256 for the exact filename before execution. Stop on mi
 | `status` | Check Internet and account state; never log in |
 | `login` | Authenticate once if needed, then verify account and Internet |
 | `auto` | Automatic mode; exit immediately if already online; otherwise require a registered fingerprint |
-| `diagnose` | Inspect discovery, bootstrap, physical fingerprint, API, CSRF and status without sending the password |
+| `inspect [-Json]` | Read only local interfaces, routes, DNS and WLAN/EAP evidence |
+| `diagnose [-Json]` | Show local inspection and check discovery, bootstrap, physical fingerprint, API, CSRF and status without sending the password |
 | `install` | Register the per-user scheduled task |
 | `uninstall` | Remove task, then delete local config, credential and logs; current source preserves state on task-removal failure |
 | `help` | Show usage and exit codes |
@@ -42,7 +78,7 @@ Compare the complete SHA-256 for the exact filename before execution. Stop on mi
 | --- | --- |
 | `run` (default), `login` | `-Json` or `-Yes` |
 | `setup` | `-Username`, `-Label`, `-Json`; `-AddNetwork` is the trust-current alias and excludes `-Username` |
-| `status`, `auto`, `diagnose`, `networks` | `-Json` |
+| `status`, `auto`, `inspect`, `diagnose`, `networks` | `-Json` |
 | `trust-current` | `-Label`, `-Json` |
 | `remove-network` | Required `-NetworkId`, optional `-Json` |
 | `install`, `uninstall`, `help` | No command-specific options |
@@ -99,7 +135,7 @@ These are Windows Task Scheduler commands, not client subcommands. Confirm the t
 
 `remove-network -NetworkId '<listed-id>'` forgets one registration and prevents automatic authentication on it; it does not remove the account/password or log out. Use `networks -Json` to select the exact ID.
 
-**Uninstall is destructive.** v1.5.0 first removes `WHUT-Net AutoLogin`, then deletes `%LOCALAPPDATA%/WHUT-Net` (configuration, DPAPI credential, logs, auto state and generated launcher). Only successful deletion or `ERROR_FILE_NOT_FOUND` from task deletion permits state removal. Access denial, service connection failure and ambiguous errors return 1 and preserve all local state for retry. Offline regressions check the order and each outcome. Historical v1.4.0 assets can clear state and return 0 after task-removal failure; they remain unchanged, and their exit 0 is not proof of removal.
+**Uninstall is destructive.** v1.6.0 first removes `WHUT-Net AutoLogin`, then deletes `%LOCALAPPDATA%/WHUT-Net` (configuration, DPAPI credential, logs, auto state and generated launcher). Only successful deletion or `ERROR_FILE_NOT_FOUND` from task deletion permits state removal. Access denial, service connection failure and ambiguous errors return 1 and preserve all local state for retry. Offline regressions check the order and each outcome. Historical v1.4.0 assets can clear state and return 0 after task-removal failure; they remain unchanged, and their exit 0 is not proof of removal.
 
 Before uninstall, verify/disable the matching task and preserve any local records you need in a private location. Do not point the state directory through a junction or share. Afterward verify in Task Scheduler that the task is gone; resolve permission/COM errors there if it remains. The script file itself remains and can be removed separately once no task points at it:
 
@@ -123,7 +159,7 @@ There is no automatic backup/undo for credential replacement, registration remov
 | HTTP warning | Expected: DPAPI protects storage, while WHUT's portal itself uses HTTP. |
 | Script execution blocked | Use PowerShell 7, inspect the downloaded script and unblock that file; no global policy change is required. |
 
-`diagnose` showing Internet OK means no authentication is needed. Local logs can be inspected with `Get-Content "$env:LOCALAPPDATA\WHUT-Net\whut-net.log" -Tail 50`; review any diagnostic output before sharing.
+When `diagnose` shows Internet OK, WHUT account status remains unchecked. Local logs can be inspected with `Get-Content "$env:LOCALAPPDATA\WHUT-Net\whut-net.log" -Tail 50`; review any diagnostic output before sharing.
 
 | Exit | Meaning |
 | ---: | --- |

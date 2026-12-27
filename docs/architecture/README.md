@@ -1,12 +1,18 @@
-# Architecture evidence — Windows v1.5.0
+# Architecture evidence — Windows v1.6.0
 
 The marked Mermaid block below is the maintained diagram source. It describes the current single-file Windows client, including bootstrap/cookie setup, registered physical fingerprints, late decryption and post-login verification. Android shares protocol and registration concepts but uses a selected Wi-Fi Network and Keystore; see [platform notes](../ANDROID.md).
 
-Source reviewed for Windows v1.5.0 on 2026-10-23; the v1.4.0 review and historical field records retain their original dates. Anchors in [evidence.json](evidence.json) catch renamed/deleted symbols; they do not prove semantics. The diagram follows function call sites. The 750 ms verification delay is not a retry loop. Task Scheduler starts a finite process through a synchronous hidden VBS launcher, with five native triggers, not a daemon.
+Source reviewed for Windows v1.6.0 on 2026-12-27; the v1.4.0 review and historical field records retain their original dates. Anchors in [evidence.json](evidence.json) catch renamed/deleted symbols; they do not prove semantics. The diagram follows function call sites. The 750 ms verification delay is not a retry loop. Task Scheduler starts a finite process through a synchronous hidden VBS launcher, with five native triggers, not a daemon.
 
 `Install-WhutScheduledTask` derives the script from `$PSCommandPath`, resolves PowerShell/WSH through `New-WhutTaskActionSpec`, builds `New-WhutTaskDefinition`, and validates its XML before preparing `Initialize-WhutLauncher`. The temporary UTF-16 launcher is checked and safely probed, then atomically moved into managed state before task registration. `Uninstall-Whut` removes the task before deleting that state; failure preserves the launcher and credential/config/log files. No authentication protocol or automatic trust enrollment changes.
 
 The native daily trigger starts at installation-day local midnight and repeats `PT2M` for `P1D` every day (DaysInterval 1, no EndBoundary). The remaining triggers are current-user logon (`PT5S`), NetworkProfile/Operational 10000 (`PT3S`), current-user SessionUnlock (`PT3S`) and System Power-Troubleshooter 1 (`PT3S`). InteractiveToken/least privilege, IgnoreNew and the two-minute process limit remain. Exact settings and [COM reference links](#scheduler-references) are below; synthetic assertions and local COM validation do not establish device-event delivery.
+
+## Insight diagnostics
+
+Only `inspect` and `diagnose` enter `Get-LocalInspection`. Adapter, address, route, metric, DNS and WLAN providers produce an in-memory snapshot. The route comparison uses a separate diagnostic view so a VPN cannot select a trust fingerprint. The current WLAN query reads negotiated security only. A short-lived in-process PowerShell pipeline bounds the event log query. The parser projects named XML fields to redacted, time-ordered history. Reported addresses and event data never enter the trust store.
+
+`inspect` returns directly, including on parameter errors. `diagnose` also runs the existing Internet preflight and, when required, portal discovery and account status. Its local snapshot never changes those decisions. See [local inspection](../WINDOWS.md#local-inspection).
 
 ## Lightweight verification
 
@@ -34,6 +40,12 @@ Historical note: the original architecture snapshot was reviewed at commit `5b18
 <!-- architecture:overview:start -->
 ```mermaid
 flowchart TD
+  Inspect[inspect] --> Local[Local snapshot of interfaces / routes / DNS / WLAN]
+  Diagnose[diagnose] --> Local
+  Local -->|inspect| Report[Text or JSON]
+  Local -->|diagnose| Internet{Internet reachable?}
+  Internet -->|yes| Unchecked[Account unchecked] --> Report
+  Internet -->|no| Discovery[Discovery and portal status checks] --> Report
   Start[run / login / automatic login body] --> Probe{Internet verified?}
   Probe -->|yes| Done[Exit 0]
   Probe -->|no| Portal[Discover and validate WHUT bootstrap / portal]

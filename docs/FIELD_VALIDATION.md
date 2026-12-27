@@ -101,3 +101,17 @@ These are maintainer-supplied historical observations, not new Codex field tests
 The dependency-free suite checks generated quoting/UTF-16, synchronous hidden launch/exit structure, missing dependencies, launcher/write/probe failures, five-trigger definitions, repeat installation and upgrade, least privilege, command contracts and recoverable uninstall. All data, network transport and task registration are synthetic.
 
 Separate safe local integration started a generated launcher against a temporary script returning 37; WSH returned 37. Actual Windows Scheduler COM accepted the five-trigger definition using `TASK_VALIDATE_ONLY`, without registering a task. Local provider metadata confirmed Power-Troubleshooter EventID 1 describes resume from a low-power state. These checks do not perform authentication, physically unlock/sleep the device, observe a new task firing, or establish universal standby/periodic-retry acceptance. Existing field evidence does not need to be repeated to preserve it.
+
+## Historical observations supplied for Insight (recorded 2026-12-27)
+
+The original observation dates were unspecified. These sanitized examples informed synthetic fixtures. They establish no permanent campus rules.
+
+- WHUT-WLAN once used Open and 802.11ax on 10.93.0.0/16 with gateway 10.93.255.254. WHUT-1X once used WPA2-Enterprise, AES-CCMP, PEAP-MSCHAPv2 and 802.11n. A certificate event reported `wifi.whut.edu.cn`. A historical root CA identifier cannot identify the server leaf certificate.
+- Past authentication success was followed by reauthentication, a 0x5B4 timeout and a generic 0x54F error. One failed connection reported −83 dBm. Native Wi-Fi access could return error 5 under restricted location permissions.
+- WLAN and Meta Tunnel had effective default metrics of 40 and 0. A system DNS result of 198.18.0.54 suggested possible Fake-IP use. Average gateway RTT (12 ms) and average public-target RTT while tunneled (273 ms) cover different destinations and paths. Subtraction cannot isolate tunnel overhead.
+
+## v1.6.0 automation boundary (2026-12-27)
+
+Local Windows checks on PowerShell 7.7.0 passed 74 regression cases. PSScriptAnalyzer 1.23.0 reported zero errors or warnings across ten scripts and the negative fixture was rejected. The architecture and Git history checks passed. WSH propagated exit 37 and the Scheduler accepted the five-trigger XML with validation only. A local `inspect -Json` smoke check returned one schemaVersion 1 object with restricted WLAN access. This exercised graceful degradation only.
+
+The [synthetic tests](../tests/inspection.tests.ps1) exercise snapshots, route selection, cache clues, redaction, access failures and event timelines. Windows CI separately runs safe WSH exit propagation and Scheduler XML validation. See the [release notes](releases/v1.6.0.md) for the verification scope. Live campus authentication, real credentials, task registration and physical-device acceptance for Insight are **NOT_RUN**.
