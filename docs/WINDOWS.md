@@ -83,7 +83,7 @@ Historical successes, restarts, failures and timeouts describe past attempts. `p
 | `remove-network` | Required `-NetworkId`, optional `-Json` |
 | `install`, `uninstall`, `help` | No command-specific options |
 
-PowerShell common parameters remain available. Unsupported options/combinations return exit 50 before command work. `-Yes` only approves interactive Trust & Connect in run/login; JSON mode requires prior explicit registration, so `-Yes -Json` is rejected. Existing public commands, `setup -AddNetwork`, config fields, JSON shapes and exit codes are retained. Local interface errors use 50; PowerShell's own binding errors retain its normal nonzero exit behavior. There is no `-WhatIf`/`-Confirm` contract in this phase.
+PowerShell common parameters remain available. Unsupported options/combinations return exit 50 before command work. `-Yes` only approves interactive Trust & Connect in run/login; JSON mode requires prior explicit registration, so `-Yes -Json` is rejected. Existing public commands, `setup -AddNetwork`, config fields, JSON shapes and exit codes are retained. Local interface errors use 50; PowerShell's own binding errors retain its normal nonzero exit behavior. The script does not implement `-WhatIf` or `-Confirm`.
 
 ## Optional automatic login
 
@@ -154,16 +154,17 @@ There is no automatic backup/undo for credential replacement, registration remov
 | `ProtocolChanged` / exit 13 | WHUT frontend/API shape or redirect path may have changed. Run `diagnose`; do not bypass the allowlist. |
 | No physical fingerprint | Check WHUT connectivity, multiple physical uplinks and complete IPv4/gateway data. TUN route ownership is excluded from selection; an unmatched campus `userip` fails closed. |
 | Different campus/network refused | Connect there and explicitly run `trust-current -Label "WHUT-DORM"` (or `setup -AddNetwork`). No network is trusted merely because its profile name looks familiar. |
-| PowerShell not found / task install fails | Verify PowerShell 7 and its Store App Execution Alias at `%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe`. Multiple ambiguous fallback candidates are refused. |
+| PowerShell not found / task install fails | Verify PowerShell 7.2+ and its Store App Execution Alias at `%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe`. Multiple ambiguous fallback candidates are refused. |
 | Hidden launcher validation fails | Verify Windows Script Host/VBScript is available and allowed by local/application-control policy. The installer does not change policy. Normal manual commands do not need WSH. |
 | HTTP warning | Expected: DPAPI protects storage, while WHUT's portal itself uses HTTP. |
-| Script execution blocked | Use PowerShell 7, inspect the downloaded script and unblock that file; no global policy change is required. |
+| Script execution blocked | Use PowerShell 7.2+ and review the downloaded script. Unblock only that file if local policy permits. |
 
 When `diagnose` shows Internet OK, WHUT account status remains unchecked. Local logs can be inspected with `Get-Content "$env:LOCALAPPDATA\WHUT-Net\whut-net.log" -Tail 50`; review any diagnostic output before sharing.
 
 | Exit | Meaning |
 | ---: | --- |
-| 0 | Successful command / online / verified login |
+| 0 | Command completed. For `inspect`, check the availability fields. For `auto`, this can also mean the run was skipped. |
+| 1 | Uninstall could not remove the scheduled task. Local state is preserved for a retry. |
 | 10 | Account offline |
 | 11 | Portal not found or session `nasId` missing |
 | 12 | Untrusted network/destination or unsafe API path |

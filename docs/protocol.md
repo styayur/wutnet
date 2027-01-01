@@ -1,6 +1,6 @@
 # WHUT Portal protocol — v1.4.0
 
-This records the current field-verified Windows flow, not an official WHUT specification. The [field record](FIELD_VALIDATION.md) identifies the observed environments and separates them from offline regression coverage. See the platform notes below for Android differences.
+This describes the Windows v1.4.0 flow observed during testing. WHUT has not issued this document as a protocol specification. The [field record](FIELD_VALIDATION.md) identifies the observed environments and separates them from offline regression coverage. See the platform notes below for Android differences.
 
 ## Discovery and bootstrap
 

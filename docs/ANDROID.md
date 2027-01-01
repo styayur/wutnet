@@ -6,7 +6,7 @@ Updated alongside Windows v1.4.0: dynamic bootstrap, multi-probe discovery, comm
 
 Android v1.4.0 is **early/experimental**. The first complete Android authentication against a real unauthenticated WHUT Wi-Fi session is still pending.
 
-Install JDK 21 and Android SDK platform 37.0 / build tools 36.0.0, or open `android/` in a compatible Android Studio (AGP 9.2.1). Configure `ANDROID_HOME` or the ignored `android/local.properties` SDK path. Use the checked-in, checksum-pinned Gradle 9.4.1 wrapper:
+To install the existing test build, see [Release APK](#release-apk). To build from the current source, use JDK 21, Android SDK platform 37.0 and build tools 36.0.0. The project uses [Android Gradle plugin 9.5.3](../android/build.gradle.kts) and [Gradle 9.9.4](../android/gradle/wrapper/gradle-wrapper.properties). Set `ANDROID_HOME` or specify the SDK path in the ignored `android/local.properties`. From the repository root, run the checked-in wrapper.
 
 ```sh
 cd android

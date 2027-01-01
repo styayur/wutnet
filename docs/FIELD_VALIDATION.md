@@ -1,4 +1,6 @@
-# WUTNet Windows Field Validation
+# WUTNet Windows field observations and test results
+
+## Windows v1.3.2
 
 Release: **v1.3.2**. Record consolidated on 2026-10-09 from maintainer-supplied field observations. This is an engineering summary, not a raw terminal dump or a claim that offline tests performed campus authentication.
 
@@ -87,20 +89,20 @@ Publication retains the v1.4 behavior while restoring v1.3.2 regression protecti
 
 ## Supplemental historical hidden-launcher evidence (recorded 2026-10-23)
 
-The Phase 1–2 task supplied additional prior conversation evidence concerning the fixed v1.4.0 script. This supplements, rather than rewrites, the dated records above. The precise observation date was not supplied:
+The maintainer described the following behavior of the fixed v1.4.0 script in earlier correspondence. The exact observation date is unknown.
 
 - The fixed script was run in `auto` mode through a manually configured `wutnet-hidden.vbs`.
 - Task Scheduler used `wscript.exe` and that VBS rather than directly starting the visible PowerShell console.
 - Manual task invocation and lock/unlock each returned `LastTaskResult = 0`.
 - The black PowerShell console no longer appeared in the tested scenario.
 
-These are maintainer-supplied historical observations, not new Codex field tests, and not proof that the historical launcher propagated every failure exit code. The manual machine-specific location is not an installer prerequisite. The managed v1.5.0 launcher is generated from the actual installation path. The supplied evidence contains no additional sleep-resume or periodic-retry acceptance.
+These historical observations do not establish whether the launcher propagated every failure exit code. The manual machine-specific location is not an installer prerequisite. The managed v1.5.0 launcher is generated from the actual installation path. The supplied evidence contains no additional sleep-resume or periodic-retry acceptance.
 
 ## v1.5.0 automated and safe local integration boundary (2026-10-23)
 
 The dependency-free suite checks generated quoting/UTF-16, synchronous hidden launch/exit structure, missing dependencies, launcher/write/probe failures, five-trigger definitions, repeat installation and upgrade, least privilege, command contracts and recoverable uninstall. All data, network transport and task registration are synthetic.
 
-Separate safe local integration started a generated launcher against a temporary script returning 37; WSH returned 37. Actual Windows Scheduler COM accepted the five-trigger definition using `TASK_VALIDATE_ONLY`, without registering a task. Local provider metadata confirmed Power-Troubleshooter EventID 1 describes resume from a low-power state. These checks do not perform authentication, physically unlock/sleep the device, observe a new task firing, or establish universal standby/periodic-retry acceptance. Existing field evidence does not need to be repeated to preserve it.
+Separate safe local integration started a generated launcher against a temporary script returning 37; WSH returned 37. Actual Windows Scheduler COM accepted the five-trigger definition using `TASK_VALIDATE_ONLY`, without registering a task. Local provider metadata confirmed Power-Troubleshooter EventID 1 describes resume from a low-power state. These checks do not perform authentication, physically unlock/sleep the device, observe a new task firing, or establish universal standby/periodic-retry acceptance.
 
 ## Historical observations supplied for Insight (recorded 2026-12-27)
 
@@ -114,4 +116,4 @@ The original observation dates were unspecified. These sanitized examples inform
 
 Local Windows checks on PowerShell 7.7.0 passed 74 regression cases. PSScriptAnalyzer 1.23.0 reported zero errors or warnings across ten scripts and the negative fixture was rejected. The architecture and Git history checks passed. WSH propagated exit 37 and the Scheduler accepted the five-trigger XML with validation only. A local `inspect -Json` smoke check returned one schemaVersion 1 object with restricted WLAN access. This exercised graceful degradation only.
 
-The [synthetic tests](../tests/inspection.tests.ps1) exercise snapshots, route selection, cache clues, redaction, access failures and event timelines. Windows CI separately runs safe WSH exit propagation and Scheduler XML validation. See the [release notes](releases/v1.6.0.md) for the verification scope. Live campus authentication, real credentials, task registration and physical-device acceptance for Insight are **NOT_RUN**.
+The [synthetic tests](../tests/inspection.tests.ps1) exercise snapshots, route selection, cache clues, redaction, access failures and event timelines. Windows CI separately runs safe WSH exit propagation and Scheduler XML validation. See the [release notes](releases/v1.6.0.md) for the verification scope. Live campus authentication, real credentials, task registration and physical-device acceptance for Insight were not tested.
